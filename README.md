@@ -1,32 +1,69 @@
-# Financial Data Analyst — Chat with your CSV, get charts back
+# Financial Data Analyst
 
-> **Drop a CSV or PDF of your financial data, ask a question, and Claude answers with plain-English analysis AND a live Recharts visualisation — line, bar, pie, area, scatter, or radar, picked automatically.**
+Explore CSV files and text-based PDFs in a Next.js chat application. Preview the
+data, ask a question, and inspect streamed answers and inline charts. Check all
+figures against the source before using them for decisions.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-00ff41?style=flat-square" alt="license">
-  <img src="https://img.shields.io/badge/made%20with-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="typescript">
-  <img src="https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="nextjs">
-  <img src="https://img.shields.io/badge/Claude-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="claude">
-</p>
+## Run locally
 
-## Why this exists
-
-Every "AI-for-finance" tool I tried either hallucinated the numbers or gave me a wall of text I still had to eyeball. This one keeps the data structured: the CSV is parsed in the browser (PDF text is extracted server-side), Claude gets the actual rows plus your question, and instead of just prose it emits a fenced ```chart``` JSON block that the UI renders inline with Recharts. So the answer to "which quarter had the biggest revenue jump?" isn't a paragraph — it's a bar chart with the number highlighted, generated in the same conversation.
-
-## Try it in 60 seconds
+Use Node.js 22.13 or newer on a supported LTS release. Install with npm and keep
+the lockfile in sync.
 
 ```bash
 git clone https://github.com/Danush-Aries/financial-data-analyst.git
 cd financial-data-analyst
-npm install
-
-cp .env.example .env.local             # add ANTHROPIC_API_KEY
-npm run dev                            # http://localhost:3000
+npm ci
+npm run dev -- --hostname 127.0.0.1
 ```
+
+Open http://127.0.0.1:3000. Try a CSV named `sample.csv` with these rows.
+
+```csv
+month,revenue,cost
+January,120,80
+February,140,92
+```
+
+Previewing CSV and extracting PDF text work without a provider key. To enable
+summaries and chat, copy `.env.example` to `.env.local`, set
+`ANTHROPIC_API_KEY` there and restart the server. Never commit keys.
+
+## Data handling
+
+- Only upload files you have permission to process. With a key configured,
+  uploading triggers an automatic summary request to Anthropic. Haiku receives
+  the file name and up to 4,000 characters of extracted data.
+- CSV parsing runs in the browser. The preview shows ten rows per page. Chat
+  receives column names, row count and **at most the first 50 data rows**.
+  Totals and trends for larger files may be incomplete.
+- PDFs are parsed on the server. The preview shows up to 2,000 characters.
+  Chat receives the extracted text. Image-only scans require OCR elsewhere.
+- Each chat request sends the file context and conversation history again.
+  Large inputs may exceed the model context limit or incur additional costs.
+- Keep this demo on loopback. Before shared deployment, add authentication,
+  rate limits, usage budgets, reverse proxy request limits and CPU and memory
+  limits for PDF parsing. The app caps individual uploads at 10 MiB.
+
+## Verify a production build
+
+Use a clean checkout without a provider key or local environment files. Run
+`npm run typecheck`, `npm run build` and `npm audit`. Then run
+`npm start -- --hostname 127.0.0.1` and use another terminal for these checks.
+
+```bash
+node tests/chat-smoke.cjs
+node tests/provider-smoke.cjs
+```
+
+The first script exercises both PDF routes, CSV metadata, malformed and oversized
+uploads, invalid chat requests and missing-key responses on port 3000. The
+second starts its own loopback server on port 3176 and uses a local Anthropic
+test double for summary, follow-up context, streaming and rate-limit responses.
+Neither test requires a paid account. HTTP 503 indicates a missing key in the
+provider routes. HTTP 422 indicates an unreadable PDF.
 
 ## How it works
 
-- **File ingestion** — `papaparse` for CSVs (in the browser), `pdf-parse` for PDFs (in the `/api/analyze` route); the first ~20 rows are shown as a data preview so the user sees exactly what Claude sees.
 - **Financial system prompt** — instructs Claude to prefer KPIs (percentages, deltas, anomalies, specific numbers) over generic prose, and to embed a ```chart``` fenced block whenever a visualisation would clarify the answer.
 - **Chart extractor** — scans the streamed response for fenced `chart` blocks, parses the JSON spec, splits the message into text + chart parts, and renders both in the same bubble.
 - **`ChartRenderer.tsx` dispatcher** — one component that switches on `spec.type` and dispatches to the right Recharts primitive (Line / Bar / Pie / Area / Scatter / Radar). Adding a new chart type is a single case.
@@ -60,7 +97,7 @@ Chat answers use `claude-sonnet-4-6` (`app/api/chat/route.ts`); the initial file
 
 | Variable | Required | Description |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Yes | Get it at [console.anthropic.com](https://console.anthropic.com) |
+| `ANTHROPIC_API_KEY` | For summaries and chat | Get it at [console.anthropic.com](https://console.anthropic.com) |
 
 ## Project structure
 
@@ -82,23 +119,12 @@ Chat answers use `claude-sonnet-4-6` (`app/api/chat/route.ts`); the initial file
 
 ## Stack
 
-Next.js 14 (App Router) · TypeScript · `@anthropic-ai/sdk` · Recharts · Tailwind CSS + Radix UI · lucide-react icons · `papaparse` + `pdf-parse` · `html-to-image`.
+Next.js 16 (App Router) · TypeScript · `@anthropic-ai/sdk` · Recharts · Tailwind CSS + Radix UI · lucide-react icons · `papaparse` + `pdf-parse` · `html-to-image`.
 
 ## Contributing
 
-PRs welcome. New chart types go in `components/ChartRenderer.tsx` (one `case` in the dispatcher + a Recharts primitive). New file formats plug into `lib/fileParser.ts` — return `{ headers: string[], rows: object[] }` and the rest of the pipeline just works.
+PRs welcome. New chart types go in `components/ChartRenderer.tsx` (one `case` in the dispatcher + a Recharts primitive). New file formats plug into `lib/fileParser.ts` — return the full `ParsedData` shape, including raw text, file type and name.
 
 ## License
 
 MIT — see [LICENSE](./LICENSE).
-
----
-
-### More from Danush
-
-- [ponytail-for-python](https://github.com/Danush-Aries/ponytail-for-python) — code intelligence for Python codebases
-- [Agentic_Systems](https://github.com/Danush-Aries/Agentic_Systems) — reference implementations of agent patterns
-- [autonomous-coding-agent](https://github.com/Danush-Aries/autonomous-coding-agent) — full-auto engineering agent
-- [computer-use-agent](https://github.com/Danush-Aries/computer-use-agent) — Claude drives your desktop via VNC
-- [browser-automation-agent](https://github.com/Danush-Aries/browser-automation-agent) — Claude drives Playwright
-- [blinkchat](https://github.com/Danush-Aries/blinkchat) — realtime chat with vibes
