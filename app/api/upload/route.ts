@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { POST as analyzePDF } from "../analyze/route";
 
 // This route handles file upload and delegates to the analyze route for actual parsing.
 // CSV files are parsed client-side via papaparse; PDFs are parsed server-side via /api/analyze.
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
-    const file = formData.get("file") as File | null;
+    const file = formData.get("file");
 
-    if (!file) {
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
@@ -32,11 +33,10 @@ export async function POST(req: NextRequest) {
       const proxyFormData = new FormData();
       proxyFormData.append("file", file);
 
-      const analyzeUrl = new URL("/api/analyze", req.url);
-      const analyzeRes = await fetch(analyzeUrl.toString(), {
+      const analyzeRes = await analyzePDF(new NextRequest("http://localhost/api/analyze", {
         method: "POST",
         body: proxyFormData,
-      });
+      }));
 
       if (!analyzeRes.ok) {
         const err = await analyzeRes.json();

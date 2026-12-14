@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 async function extractPDFText(buffer: Buffer): Promise<string> {
   // pdf-parse must be imported dynamically to avoid issues with Next.js
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const pdfParse = require("pdf-parse");
+  const pdfParse = require("pdf-parse/lib/pdf-parse.js");
   const data = await pdfParse(buffer);
   return data.text;
 }
@@ -13,12 +13,15 @@ async function extractPDFText(buffer: Buffer): Promise<string> {
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
-    const file = formData.get("file") as File | null;
+    const file = formData.get("file");
 
-    if (!file) {
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
     }
 
+    if (file.size > 10 * 1024 * 1024) {
+      return NextResponse.json({ error: "File size exceeds 10 MB limit" }, { status: 413 });
+    }
     const extension = file.name.split(".").pop()?.toLowerCase();
 
     // Handle PDF parsing
@@ -44,9 +47,18 @@ export async function POST(req: NextRequest) {
 // Quick summary generation with Haiku
 export async function PUT(req: NextRequest) {
   try {
-    const { fileContent, fileName } = await req.json();
-
-    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    let body: unknown;
+    try { body = await req.json(); } catch {
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object" || !("fileContent" in body) || !("fileName" in body) ||
+        typeof body.fileContent !== "string" || typeof body.fileName !== "string") {
+      return NextResponse.json({ error: "Invalid file summary request" }, { status: 400 });
+    }
+    const { fileContent, fileName } = body;
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) return NextResponse.json({ error: "Server API key is not configured" }, { status: 503 });
+    const client = new Anthropic({ apiKey });
 
     // Use claude-haiku-4-5-20251001 for quick initial parsing/summarization
     const response = await client.messages.create({

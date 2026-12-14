@@ -1,5 +1,6 @@
 /** @type {import("next").NextConfig} */
 const nextConfig = {
+  serverExternalPackages: ["pdf-parse"],
   // Needed for pdf-parse which uses require() and reads test data files
   webpack: (config, { isServer }) => {
     if (isServer) {
