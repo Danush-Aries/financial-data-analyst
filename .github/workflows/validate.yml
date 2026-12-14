@@ -30,5 +30,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3000/ >/dev/null
           node tests/chat-smoke.cjs
+      - name: Test streaming and error handling with a local provider
+        run: node tests/provider-smoke.cjs
       - name: Audit installed production dependencies
         run: npm audit --omit=dev --audit-level=low

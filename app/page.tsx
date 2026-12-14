@@ -21,6 +21,15 @@ function extractChart(text: string): { cleanText: string; chart: ChartConfig | n
 
   try {
     const chart = JSON.parse(match[1].trim()) as ChartConfig;
+    if (!chart || !["line", "bar", "pie", "area", "scatter", "radar"].includes(chart.type) ||
+        typeof chart.title !== "string" || typeof chart.xKey !== "string" ||
+        typeof chart.yKey !== "string" ||
+        (chart.description !== undefined && typeof chart.description !== "string") ||
+        !Array.isArray(chart.data) || !chart.data.length ||
+        !chart.data.every(row => row && typeof row === "object" && !Array.isArray(row) &&
+          Object.values(row).every(v => v === null || ["string", "number"].includes(typeof v)))) {
+      return { cleanText: text, chart: null };
+    }
     const cleanText = text.replace(chartBlockRegex, "").trim();
     return { cleanText, chart };
   } catch {
@@ -80,6 +89,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const summaryRequest = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -87,17 +97,27 @@ export default function Home() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
-  const handleDataParsed = useCallback(async (data: ParsedData) => {
-    setParsedData(data);
+  const clearData = useCallback(() => {
+    summaryRequest.current?.abort();
+    setIsSummarizing(false);
+    setParsedData(null);
+    setInput("");
     setMessages([]);
     setError(null);
     setSummary(null);
 
-    // Get a quick Haiku summary
+  }, []);
+
+  const handleDataParsed = useCallback(async (data: ParsedData) => {
+    clearData();
+    setParsedData(data);
+    const controller = new AbortController();
+    summaryRequest.current = controller;
     setIsSummarizing(true);
     try {
       const res = await fetch("/api/analyze", {
         method: "PUT",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileContent: data.rawText,
@@ -106,17 +126,17 @@ export default function Home() {
       });
       if (res.ok) {
         const { summary: s } = await res.json();
-        setSummary(s);
+        if (!controller.signal.aborted) setSummary(s);
       }
     } catch {
       // Summary is optional
     } finally {
-      setIsSummarizing(false);
+      if (!controller.signal.aborted) setIsSummarizing(false);
     }
-  }, []);
+  }, [clearData]);
 
   const sendMessage = useCallback(async () => {
-    if (!input.trim() || isLoading) return;
+    if (!parsedData || !input.trim() || isLoading) return;
 
     const userMessage: Message = { role: "user", content: input.trim() };
     const newMessages = [...messages, userMessage];
@@ -127,7 +147,7 @@ export default function Home() {
 
     try {
       // Build messages to send — include file context in first message
-      const apiMessages = newMessages.map((m, i) => ({
+      const apiMessages = newMessages.map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -137,11 +157,8 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: apiMessages,
-          // Include file content only if this is the first message
-          fileContent:
-            messages.length === 0 && parsedData ? parsedData.rawText : undefined,
-          fileName:
-            messages.length === 0 && parsedData ? parsedData.fileName : undefined,
+          fileContent: parsedData.rawText,
+          fileName: parsedData.fileName,
         }),
       });
 
@@ -203,9 +220,9 @@ export default function Home() {
   ];
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
+    <div className="flex h-dvh flex-col md:flex-row bg-background overflow-hidden">
       {/* Left panel: Upload + Data Preview */}
-      <div className="w-[380px] flex-shrink-0 border-r border-border flex flex-col bg-card">
+      <div className="w-full max-h-[42dvh] overflow-y-auto md:max-h-full md:w-[380px] flex-shrink-0 border-r border-border flex flex-col bg-card">
         {/* Header */}
         <div className="px-5 py-4 border-b border-border">
           <div className="flex items-center gap-2">
@@ -225,6 +242,8 @@ export default function Home() {
             Upload Data
           </p>
           <FileUpload
+            onClear={clearData}
+            disabled={isLoading}
             onDataParsed={handleDataParsed}
             onError={(e) => setError(e)}
           />
@@ -251,13 +270,13 @@ export default function Home() {
 
         {/* Data table preview */}
         {parsedData && parsedData.fileType === "csv" && parsedData.rows.length > 0 && (
-          <div className="flex-1 overflow-auto px-5 py-4">
-            <DataTable headers={parsedData.headers} rows={parsedData.rows} />
+          <div className="shrink-0 md:flex-1 overflow-auto px-5 py-4">
+            <DataTable key={parsedData.fileName} headers={parsedData.headers} rows={parsedData.rows} />
           </div>
         )}
 
         {parsedData && parsedData.fileType === "pdf" && (
-          <div className="flex-1 overflow-auto px-5 py-4">
+          <div className="shrink-0 md:flex-1 overflow-auto px-5 py-4">
             <p className="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">
               PDF Content
             </p>
@@ -286,7 +305,7 @@ export default function Home() {
       </div>
 
       {/* Right panel: Chat */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-h-0 min-w-0">
         {/* Chat header */}
         <div className="px-6 py-3.5 border-b border-border bg-card/50 backdrop-blur-sm">
           <h2 className="text-sm font-semibold text-foreground">
@@ -382,7 +401,7 @@ export default function Home() {
               }
               disabled={!parsedData || isLoading}
               rows={1}
-              className="flex-1 resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50 max-h-32"
+              className="min-w-0 flex-1 resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50 max-h-32"
               style={{ lineHeight: "1.5" }}
               onInput={(e) => {
                 const el = e.currentTarget;
@@ -391,6 +410,7 @@ export default function Home() {
               }}
             />
             <button
+              aria-label="Send question"
               onClick={sendMessage}
               disabled={!input.trim() || !parsedData || isLoading}
               className="flex-shrink-0 w-8 h-8 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-all hover:scale-105 active:scale-95"

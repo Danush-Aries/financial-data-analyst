@@ -77,26 +77,18 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    // If file content is provided, prepend it to the first user message context
-    if (fileContent && fileName && claudeMessages.length > 0) {
-      // Find the last user message and add file context if not already there
-      const lastUserIdx = claudeMessages.findLastIndex(
-        (m) => m.role === "user"
-      );
-      if (lastUserIdx !== -1) {
-        const originalContent =
-          typeof claudeMessages[lastUserIdx].content === "string"
-            ? claudeMessages[lastUserIdx].content
-            : "";
-        // Only add file context to first user message
-        if (lastUserIdx === 0) {
-          claudeMessages[0].content = `[Data from ${fileName}]\n${fileContent}\n\n[User Question]\n${originalContent}`;
-        }
-      }
+    // The API is stateless. Include the data once in each request, even on follow-ups.
+    const firstQuestion = claudeMessages.find((m) => m.role === "user");
+    if (!firstQuestion || !firstQuestion.content || claudeMessages.at(-1)?.role !== "user") {
+      return NextResponse.json({ error: "A user question is required" }, { status: 400 });
+    }
+    if (fileContent && fileName) {
+      firstQuestion.content = `[Data from ${fileName}]\n${fileContent}\n\n[User Question]\n${firstQuestion.content}`;
     }
 
     // Use claude-sonnet-4-6 for deep analysis with streaming
-    const stream = client.messages.stream({
+    const stream = await client.messages.create({
+      stream: true,
       model: "claude-sonnet-4-6",
       max_tokens: 4096,
       system: [
@@ -112,6 +104,7 @@ export async function POST(req: NextRequest) {
     // Return a streaming response
     const encoder = new TextEncoder();
     const readable = new ReadableStream({
+      cancel() { stream.controller.abort(); },
       async start(controller) {
         try {
           for await (const event of stream) {
@@ -138,7 +131,6 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (error) {
-    console.error("Chat error:", error);
     if (error instanceof Anthropic.RateLimitError) {
       return NextResponse.json({ error: "Rate limited" }, { status: 429 });
     }
@@ -146,7 +138,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Chat failed" },
+      { error: "Chat failed" },
       { status: 500 }
     );
   }

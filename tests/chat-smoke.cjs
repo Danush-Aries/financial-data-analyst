@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 (async()=>{
- const base='http://127.0.0.1:3000';
+ const base='http://127.0.0.1:'+(process.env.PORT || '3000');
  const post=body=>fetch(base+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)});
  assert.equal((await fetch(base)).status,200);
  const valid=await post({messages:[{role:'user',content:'Summarize my data'}],fileName:'sample.csv',fileContent:'month,revenue\nJan,100'});
@@ -30,6 +30,10 @@ const assert = require('node:assert/strict');
  const xref=Buffer.byteLength(pdf);
  pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
  for(const route of ['/api/analyze','/api/upload']){
+  const bad=await sendFile(route,new Blob(['not a PDF']),'invalid.pdf');
+  assert.equal(bad.status,422);
+  assert.deepEqual(await bad.json(),{error:'Cannot extract text from this PDF'});
+  assert.equal((await sendFile(route,new Blob([new Uint8Array(10*1024*1024+1)]),'large.pdf')).status,413);
   const res=await sendFile(route,new Blob([pdf],{type:'application/pdf'}),'sample.pdf');
   const data=await res.json();
   assert.equal(res.status,200,JSON.stringify(data));

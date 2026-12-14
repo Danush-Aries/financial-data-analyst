@@ -1,47 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 
-// Server-side PDF parsing using pdf-parse
-async function extractPDFText(buffer: Buffer): Promise<string> {
-  // pdf-parse must be imported dynamically to avoid issues with Next.js
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const pdfParse = require("pdf-parse/lib/pdf-parse.js");
-  const data = await pdfParse(buffer);
-  return data.text;
-}
+import { handleUpload } from "@/lib/upload";
 
-export async function POST(req: NextRequest) {
-  try {
-    const formData = await req.formData();
-    const file = formData.get("file");
-
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      return NextResponse.json({ error: "File size exceeds 10 MB limit" }, { status: 413 });
-    }
-    const extension = file.name.split(".").pop()?.toLowerCase();
-
-    // Handle PDF parsing
-    if (extension === "pdf") {
-      const buffer = Buffer.from(await file.arrayBuffer());
-      const text = await extractPDFText(buffer);
-      return NextResponse.json({ text, fileType: "pdf", fileName: file.name });
-    }
-
-    return NextResponse.json(
-      { error: "Use /api/chat for analysis after parsing" },
-      { status: 400 }
-    );
-  } catch (error) {
-    console.error("Analyze error:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Analysis failed" },
-      { status: 500 }
-    );
-  }
+export function POST(req: NextRequest) {
+  return handleUpload(req, false);
 }
 
 // Quick summary generation with Haiku
@@ -81,10 +44,9 @@ export async function PUT(req: NextRequest) {
 
     const text = response.content.find((b) => b.type === "text");
     return NextResponse.json({ summary: text?.text ?? "" });
-  } catch (error) {
-    console.error("Summary error:", error);
+  } catch {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Summary failed" },
+      { error: "Summary failed" },
       { status: 500 }
     );
   }
