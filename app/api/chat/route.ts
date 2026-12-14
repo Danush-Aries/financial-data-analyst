@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
 const SYSTEM_PROMPT = `You are an expert financial data analyst. You help users understand their financial data by providing insightful analysis and visualizations.
 
 When analyzing data, you should:
@@ -44,14 +42,32 @@ Always respond helpfully even if no chart is needed.`;
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, fileContent, fileName } = await req.json();
+    let body: unknown;
+    try { body = await req.json(); } catch {
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { messages, fileContent, fileName } = body as Record<string, unknown>;
 
-    if (!messages || !Array.isArray(messages)) {
+    if (!Array.isArray(messages) || messages.length === 0 ||
+      messages.some((m: unknown) => !m || typeof m !== "object" ||
+        !("role" in m) || !("content" in m) ||
+        (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") ||
+      (fileContent !== undefined && fileContent !== null && typeof fileContent !== "string") ||
+      (fileName !== undefined && fileName !== null && typeof fileName !== "string")) {
       return NextResponse.json(
         { error: "Invalid messages format" },
         { status: 400 }
       );
     }
+
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: "Server API key is not configured" }, { status: 503 });
+    }
+    const client = new Anthropic({ apiKey });
 
     // Build conversation history for Claude
     const claudeMessages: Anthropic.MessageParam[] = messages.map(
