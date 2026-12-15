@@ -1,4 +1,4 @@
-# Financial Data Analyst — Chat with your CSV, get charts back
+# Financial Data Analyst — Conversational data analysis
 
 > **Drop a CSV or PDF of your financial data, ask a question, and Claude answers with plain-English analysis AND a live Recharts visualisation — line, bar, pie, area, scatter, or radar, picked automatically.**
 
@@ -9,11 +9,11 @@
   <img src="https://img.shields.io/badge/Claude-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="claude">
 </p>
 
-## Why this exists
+## Overview
 
-Every "AI-for-finance" tool I tried either hallucinated the numbers or gave me a wall of text I still had to eyeball. This one keeps the data structured: the CSV is parsed in the browser (PDF text is extracted server-side), Claude gets the actual rows plus your question, and instead of just prose it emits a fenced ```chart``` JSON block that the UI renders inline with Recharts. So the answer to "which quarter had the biggest revenue jump?" isn't a paragraph — it's a bar chart with the number highlighted, generated in the same conversation.
+Financial analysis benefits from structured input and visual outputs. Verify generated figures against the source data; this is not investment advice. This one keeps the data structured: the CSV is parsed in the browser (PDF text is extracted server-side), Claude gets the actual rows plus your question, and instead of just prose it emits a fenced ```chart``` JSON block that the UI renders inline with Recharts. So the answer to "which quarter had the biggest revenue jump?" isn't a paragraph — it's a bar chart with the number highlighted, generated in the same conversation.
 
-## Try it in 60 seconds
+## Quickstart
 
 ```bash
 git clone https://github.com/Danush-Aries/financial-data-analyst.git
