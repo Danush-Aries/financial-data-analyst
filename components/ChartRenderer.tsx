@@ -187,13 +187,13 @@ export default function ChartRenderer({ config }: ChartRendererProps) {
           <ScatterChart margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
             <XAxis
-              dataKey="x"
+              dataKey={config.xKey}
               type="number"
               tick={{ fontSize: 11 }}
               tickFormatter={formatValue}
             />
             <YAxis
-              dataKey="y"
+              dataKey={config.yKey}
               type="number"
               tick={{ fontSize: 11 }}
               tickFormatter={formatValue}
@@ -207,7 +207,7 @@ export default function ChartRenderer({ config }: ChartRendererProps) {
         return (
           <RadarChart cx="50%" cy="50%" outerRadius={100} data={config.data}>
             <PolarGrid />
-            <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11 }} />
+            <PolarAngleAxis dataKey={config.xKey} tick={{ fontSize: 11 }} />
             <PolarRadiusAxis tick={{ fontSize: 10 }} />
             <Radar
               name={config.yKey || "Value"}

@@ -5,23 +5,31 @@ import { Upload, FileText, X, CheckCircle } from "lucide-react";
 import { ParsedData, parseFile } from "@/lib/fileParser";
 
 interface FileUploadProps {
+  onClear: () => void;
+  disabled: boolean;
   onDataParsed: (data: ParsedData) => void;
   onError: (error: string) => void;
 }
 
-export default function FileUpload({ onDataParsed, onError }: FileUploadProps) {
+export default function FileUpload({ onDataParsed, onError, onClear, disabled }: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<string | null>(null);
 
   const handleFile = useCallback(
     async (file: File) => {
+      if (disabled || isLoading) return;
+      if (!file.size || file.size > 10 * 1024 * 1024) {
+        onError("Choose a nonempty file up to 10 MiB");
+        return;
+      }
       const extension = file.name.split(".").pop()?.toLowerCase();
       if (!["csv", "pdf"].includes(extension || "")) {
         onError("Only CSV and PDF files are supported");
         return;
       }
 
+      onClear();
       setIsLoading(true);
       setUploadedFile(null);
       try {
@@ -34,7 +42,7 @@ export default function FileUpload({ onDataParsed, onError }: FileUploadProps) {
         setIsLoading(false);
       }
     },
-    [onDataParsed, onError]
+    [isLoading, disabled, onClear, onDataParsed, onError]
   );
 
   const handleDrop = useCallback(
@@ -59,6 +67,7 @@ export default function FileUpload({ onDataParsed, onError }: FileUploadProps) {
 
   const clearFile = () => {
     setUploadedFile(null);
+    onClear();
   };
 
   return (
@@ -83,7 +92,7 @@ export default function FileUpload({ onDataParsed, onError }: FileUploadProps) {
           accept=".csv,.pdf"
           className="hidden"
           onChange={handleInputChange}
-          disabled={isLoading}
+          disabled={isLoading || disabled}
         />
 
         {isLoading ? (
@@ -100,6 +109,8 @@ export default function FileUpload({ onDataParsed, onError }: FileUploadProps) {
                 {uploadedFile}
               </span>
               <button
+                aria-label="Remove file and clear chat"
+                disabled={disabled}
                 onClick={(e) => {
                   e.preventDefault();
                   clearFile();

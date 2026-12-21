@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+import { readJson } from "@/lib/requestBody";
 
 const SYSTEM_PROMPT = `You are an expert financial data analyst. You help users understand their financial data by providing insightful analysis and visualizations.
 
@@ -44,14 +43,32 @@ Always respond helpfully even if no chart is needed.`;
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, fileContent, fileName } = await req.json();
+    const result = await readJson(req);
+    if (result.error) return result.error;
+    const body = result.value;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { messages, fileContent, fileName } = body as Record<string, unknown>;
 
-    if (!messages || !Array.isArray(messages)) {
+    if (!Array.isArray(messages) || messages.length === 0 ||
+      messages.some((m: unknown) => !m || typeof m !== "object" ||
+        !("role" in m) || !("content" in m) ||
+        (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) ||
+      messages[0].role !== "user" || messages.at(-1).role !== "user" ||
+      (fileContent !== undefined && fileContent !== null && typeof fileContent !== "string") ||
+      (fileName !== undefined && fileName !== null && typeof fileName !== "string")) {
       return NextResponse.json(
         { error: "Invalid messages format" },
         { status: 400 }
       );
     }
+
+    const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+    if (!apiKey) {
+      return NextResponse.json({ error: "Server API key is not configured" }, { status: 503 });
+    }
+    const client = new Anthropic({ apiKey });
 
     // Build conversation history for Claude
     const claudeMessages: Anthropic.MessageParam[] = messages.map(
@@ -61,26 +78,15 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    // If file content is provided, prepend it to the first user message context
-    if (fileContent && fileName && claudeMessages.length > 0) {
-      // Find the last user message and add file context if not already there
-      const lastUserIdx = claudeMessages.findLastIndex(
-        (m) => m.role === "user"
-      );
-      if (lastUserIdx !== -1) {
-        const originalContent =
-          typeof claudeMessages[lastUserIdx].content === "string"
-            ? claudeMessages[lastUserIdx].content
-            : "";
-        // Only add file context to first user message
-        if (lastUserIdx === 0) {
-          claudeMessages[0].content = `[Data from ${fileName}]\n${fileContent}\n\n[User Question]\n${originalContent}`;
-        }
-      }
+    // The API is stateless. Include the data once in each request, even on follow-ups.
+    const firstQuestion = claudeMessages[0];
+    if (fileContent && fileName) {
+      firstQuestion.content = `[Data from ${fileName}]\n${fileContent}\n\n[User Question]\n${firstQuestion.content}`;
     }
 
     // Use claude-sonnet-4-6 for deep analysis with streaming
-    const stream = client.messages.stream({
+    const stream = await client.messages.create({
+      stream: true,
       model: "claude-sonnet-4-6",
       max_tokens: 4096,
       system: [
@@ -96,6 +102,7 @@ export async function POST(req: NextRequest) {
     // Return a streaming response
     const encoder = new TextEncoder();
     const readable = new ReadableStream({
+      cancel() { stream.controller.abort(); },
       async start(controller) {
         try {
           for await (const event of stream) {
@@ -117,12 +124,11 @@ export async function POST(req: NextRequest) {
     return new NextResponse(readable, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
-        "Transfer-Encoding": "chunked",
+        "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (error) {
-    console.error("Chat error:", error);
     if (error instanceof Anthropic.RateLimitError) {
       return NextResponse.json({ error: "Rate limited" }, { status: 429 });
     }
@@ -130,7 +136,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Chat failed" },
+      { error: "Chat failed" },
       { status: 500 }
     );
   }

@@ -10,12 +10,19 @@ export interface ParsedData {
 
 export async function parseCSV(file: File): Promise<ParsedData> {
   return new Promise((resolve, reject) => {
-    Papa.parse(file, {
+    Papa.parse<Record<string, string>>(file, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
         const headers = results.meta.fields || [];
-        const rows = results.data as Record<string, string>[];
+        const rows = results.data;
+        // Single-column files have no detectable delimiter and are still valid.
+        const error = results.errors.find(e => e.code !== "UndetectableDelimiter");
+        if (error) return reject(new Error(`CSV parse error: ${error.message}`));
+        if (!headers.length || headers.some(h => !h.trim() || h === "__proto__" || h === "__parsed_extra")) {
+          return reject(new Error("Choose a CSV with valid column names."));
+        }
+        if (!rows.length) return reject(new Error("The CSV has no data rows."));
         // Build a concise text representation for Claude
         const rawText = [
           `CSV File: ${file.name}`,
@@ -23,7 +30,7 @@ export async function parseCSV(file: File): Promise<ParsedData> {
           `Rows: ${rows.length}`,
           "",
           // Include first 50 rows as sample
-          Papa.unparse(rows.slice(0, 50), { header: true }),
+          Papa.unparse({ fields: headers, data: rows.slice(0, 50) }),
         ].join("\n");
 
         resolve({
